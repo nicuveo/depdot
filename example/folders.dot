@@ -1,0 +1,18 @@
+strict digraph {
+  compound="true";
+  ranksep="1.8 equally";
+  nodesep="1.8";
+  subgraph cluster2 {
+    fontname="Helvetica";
+    labeljust="l";
+    margin="20";
+    label="A1";
+    fontsize="16";
+    shape="rectangle";
+    node3 [fontname="Helvetica",label="B2",fontsize="16",shape="rectangle"]
+    node4 [fontname="Helvetica",label="B1",fontsize="16",shape="rectangle"]
+  }
+  node5 [fontname="Helvetica",label="A2",fontsize="16",shape="rectangle"]
+  node4 -> node3 [fontname="Helvetica",color="#BB0000",dir="both",penwidth="3",fontsize="16"]
+  node5 -> node4 [fontname="Helvetica",fontsize="16",lhead="cluster2"]
+}

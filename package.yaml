@@ -1,0 +1,84 @@
+name:        depdot
+version:     0.1.0.0
+github:      "nicuveo/depdot"
+license:     BSD-3-Clause
+author:      "Antoine Leblanc"
+maintainer:  "nicuveo@gmail.com"
+copyright:   "2026 Antoine Leblanc"
+category:    Data, Text, Source Tools
+synopsis:    Import graph visualizer
+description: Please see the README on GitHub at <https://github.com/nicuveo/depdot#readme>
+
+extra-source-files:
+  - .gitignore
+  - .stylish-haskell.yaml
+
+extra-doc-files:
+  - README.md
+  - CHANGELOG.md
+
+language: GHC2021
+
+ghc-options:
+  - -Wall
+  - -Wcompat
+  - -Widentities
+  - -Wincomplete-record-updates
+  - -Wincomplete-uni-patterns
+  - -Wno-unused-do-bind
+  - -Wpartial-fields
+  - -Wredundant-constraints
+  - -Wtabs
+  - -Wunused-packages
+  - -fhide-source-paths
+  - -foptimal-applicative-do
+  - -funbox-small-strict-fields
+
+default-extensions:
+  - AllowAmbiguousTypes
+  - ApplicativeDo
+  - BlockArguments
+  - DataKinds
+  - DefaultSignatures
+  - DerivingVia
+  - FunctionalDependencies
+  - GADTs
+  - LambdaCase
+  - MultiWayIf
+  - NoImplicitPrelude
+  - OverloadedStrings
+  - PackageImports
+  - RecordWildCards
+  - RoleAnnotations
+  - StrictData
+  - TypeFamilies
+  - ViewPatterns
+
+dependencies:
+  - base
+  - hashable
+  - text
+  - unordered-containers
+
+library:
+  source-dirs: [common, src]
+  dependencies:
+    - containers
+    - directory
+    - extra
+    - filepath
+    - ghc
+    - graphwiz
+    - split
+    - text-builder
+
+executables:
+  depdot:
+    main: Main.hs
+    source-dirs: [common, app]
+    ghc-options:
+      - -threaded
+      - -rtsopts
+      - -with-rtsopts=-N
+    dependencies:
+      - depdot

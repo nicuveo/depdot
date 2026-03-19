@@ -1,0 +1,8 @@
+snapshot:
+  url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/lts/24/34.yaml
+
+packages:
+  - .
+
+extra-deps:
+  - graphwiz-3.0.0

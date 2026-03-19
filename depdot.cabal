@@ -1,0 +1,117 @@
+cabal-version: 2.2
+
+-- This file has been generated from package.yaml by hpack version 0.39.1.
+--
+-- see: https://github.com/sol/hpack
+
+name:           depdot
+version:        0.1.0.0
+synopsis:       Import graph visualizer
+description:    Please see the README on GitHub at <https://github.com/nicuveo/depdot#readme>
+category:       Data, Text, Source Tools
+homepage:       https://github.com/nicuveo/depdot#readme
+bug-reports:    https://github.com/nicuveo/depdot/issues
+author:         Antoine Leblanc
+maintainer:     nicuveo@gmail.com
+copyright:      2026 Antoine Leblanc
+license:        BSD-3-Clause
+license-file:   LICENSE
+build-type:     Simple
+extra-source-files:
+    .gitignore
+    .stylish-haskell.yaml
+extra-doc-files:
+    README.md
+    CHANGELOG.md
+
+source-repository head
+  type: git
+  location: https://github.com/nicuveo/depdot
+
+library
+  exposed-modules:
+      Prelude
+      Files
+      Graph
+      Hierarchy
+      Parse
+      Types
+  other-modules:
+      Paths_depdot
+  autogen-modules:
+      Paths_depdot
+  hs-source-dirs:
+      common
+      src
+  default-extensions:
+      AllowAmbiguousTypes
+      ApplicativeDo
+      BlockArguments
+      DataKinds
+      DefaultSignatures
+      DerivingVia
+      FunctionalDependencies
+      GADTs
+      LambdaCase
+      MultiWayIf
+      NoImplicitPrelude
+      OverloadedStrings
+      PackageImports
+      RecordWildCards
+      RoleAnnotations
+      StrictData
+      TypeFamilies
+      ViewPatterns
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-unused-do-bind -Wpartial-fields -Wredundant-constraints -Wtabs -Wunused-packages -fhide-source-paths -foptimal-applicative-do -funbox-small-strict-fields
+  build-depends:
+      base
+    , containers
+    , directory
+    , extra
+    , filepath
+    , ghc
+    , graphwiz
+    , hashable
+    , split
+    , text
+    , text-builder
+    , unordered-containers
+  default-language: GHC2021
+
+executable depdot
+  main-is: Main.hs
+  other-modules:
+      Prelude
+      Paths_depdot
+  autogen-modules:
+      Paths_depdot
+  hs-source-dirs:
+      common
+      app
+  default-extensions:
+      AllowAmbiguousTypes
+      ApplicativeDo
+      BlockArguments
+      DataKinds
+      DefaultSignatures
+      DerivingVia
+      FunctionalDependencies
+      GADTs
+      LambdaCase
+      MultiWayIf
+      NoImplicitPrelude
+      OverloadedStrings
+      PackageImports
+      RecordWildCards
+      RoleAnnotations
+      StrictData
+      TypeFamilies
+      ViewPatterns
+  ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-unused-do-bind -Wpartial-fields -Wredundant-constraints -Wtabs -Wunused-packages -fhide-source-paths -foptimal-applicative-do -funbox-small-strict-fields -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      base
+    , depdot
+    , hashable
+    , text
+    , unordered-containers
+  default-language: GHC2021
