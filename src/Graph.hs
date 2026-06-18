@@ -1,193 +1,250 @@
-module Graph
-  ( renderFolders
-  , renderModules
-  ) where
+{-# LANGUAGE TemplateHaskell #-}
+
+module Graph (render) where
 
 import "this" Prelude      hiding (mod)
 
-import Data.HashMap.Strict qualified as M
-import Data.List.Extra     qualified as L
-import Data.Set            (Set)
-import Data.Set            qualified as S
-import Data.Text           qualified as T
+import Control.Lens
+import Control.Monad.State
+import Data.HashMap.Strict qualified as HashMap
+import Data.Set            qualified as Set
+import Data.Text           qualified as Text
 import Text.Dot
 import TextBuilder         qualified as TB
 
-import Hierarchy
 import Types
 
 
-renderFolders :: Hierarchy -> HashMap Module [Module] -> Text
-renderFolders hierarchy edges = TB.toText $ strictDigraph do
-  initializeGraph
-  let edgeSet = edges
-        & M.toList
-        & concatMap mkEdges
-        & S.fromList
-      known = knownNodes edgeSet
-  renderEdgeSet edgeSet
-  renderHierarchy known [] hierarchy
-  where
-    renderHierarchy known path h =
-      for_ (M.toList h) \(name, Folder _ h') -> do
-        let path' = path ++ name
-        when (any (hasCommonPrefix path') known) do
-          let known' = S.delete path' known
-          if | not $ any (hasCommonPrefix path') known' -> do
-                 folderID <- node $ display name
-                 attributes folderID <>:= folderAttributes
-                 registerItAs $ display path'
-             | null name -> do
-                 renderHierarchy known' path' h'
-             | otherwise -> cluster do
-                 folderID <- itsID
-                 its label ?= display name
-                 attributes folderID <>:= folderAttributes
-                 registerItAs $ display path'
-                 renderHierarchy known' path' h'
-    mkEdges (mod, deps) = do
-      dep <- deps
-      guard $ not $ hasCommonPrefix (init mod) (init dep)
-      pure $ findHighestEdge mod dep
+--------------------------------------------------------------------------------
+-- Internal
 
-renderModules :: Hierarchy -> HashMap Module [Module] -> Text
-renderModules hierarchy edges = TB.toText $ strictDigraph do
-  initializeGraph
-  let edgeSet = edges
-        & M.toList
-        & concatMap mkEdges
-        & S.fromList
-      known = knownNodes edgeSet
-  renderEdgeSet edgeSet
-  renderHierarchy known [] hierarchy
+data Link = Link Direction Kind
+  deriving (Show, Eq, Ord)
+
+data Direction = Forward | Back | Both
+  deriving (Show, Eq, Ord)
+
+data Kind
+  = Modules
+  | Components
+  | Packages
+  deriving (Show, Eq, Ord)
+
+data FolderKind
+  = ClusterFolder
+  | NodeFolder
+  deriving (Show, Eq, Ord)
+
+data RenderState = RenderState
+  { _rsLinks            :: HashMap (Text, Text) Link
+  , _rsFolders          :: HashMap ModuleName FolderKind
+  , _rsCurrentPackage   :: Text
+  , _rsCurrentComponent :: Text
+  , _rsCurrentFolder    :: ModuleName
+  }
+
+makeLenses ''RenderState
+
+type RenderM = DotT (State RenderState)
+
+initialState :: RenderState
+initialState = RenderState HashMap.empty HashMap.empty "" "" []
+
+packageLabel :: PackageName -> Text
+packageLabel = Text.pack
+
+packageTag :: PackageName -> Text
+packageTag = ("# " <>) . packageLabel
+
+componentLabel :: ComponentName -> Text
+componentLabel = \case
+  PkgMainLibrary  -> Text.pack $ "lib:"
+  PkgSubLibrary s -> Text.pack $ "lib:"   ++ s
+  PkgExecutable s -> Text.pack $ "exe:"   ++ s
+  PkgTestSuite  s -> Text.pack $ "test:"  ++ s
+  PkgBenchmarks s -> Text.pack $ "bench:" ++ s
+
+componentTag :: ComponentName -> Text
+componentTag = ("# " <>) . componentLabel
+
+moduleLabel :: ModuleName -> Text
+moduleLabel = Text.intercalate "." . map Text.pack
+
+moduleTag :: ModuleName -> Text
+moduleTag = ("### " <>) . moduleLabel
+
+findFolders :: ModuleName -> ModuleName -> Maybe (ModuleName, ModuleName)
+findFolders = go []
   where
-    renderHierarchy known path h =
-      for_ (M.toList h) \(name, Folder fs h') -> do
-        let path' = path ++ name
-        when (any (hasCommonPrefix path') known) do
-          let known' = S.delete path' known
-          if | not $ any (hasCommonPrefix path') known' -> do
-                 folderID <- node $ display name
-                 attributes folderID <>:= folderAttributes
-                 registerItAs $ display path'
-             | null name -> do
-                 visitFiles known fs
-                 renderHierarchy known' path' h'
-             | otherwise -> cluster do
-                 folderID <- itsID
-                 its label ?= display name
-                 attributes folderID <>:= folderAttributes
-                 registerItAs $ display path'
-                 visitFiles known fs
-                 renderHierarchy known' path' h'
-    visitFiles known fs = do
-      for_ (M.toList fs) \(mname, File mod _) -> do
-        when (labelAsModule mod `S.member` known) do
-          moduleID <- node $ T.pack mname
-          attributes moduleID <>:= moduleAttributes
-          registerItAs $ display $ labelAsModule mod
-    mkEdges (labelAsModule -> mod, map labelAsModule -> deps) = do
-      dep <- deps
-      if | init mod ==             init dep -> []
-         | init mod `L.isPrefixOf` init dep -> []
-         | otherwise                        -> pure $ findHighestEdge mod dep
+    go prefix = curry \case
+      (x:l, y:r)
+        | x == y -> go (prefix ++ [x]) l r
+        | x /= y -> Just (prefix ++ [x], prefix ++ [y])
+      _ -> Nothing
+
+addLink :: Kind -> Text -> Text -> RenderM ()
+addLink kind l r
+  | l > r     = go (r, l) Back
+  | otherwise = go (l, r) Forward
+  where
+    go ids d = do
+      lift $ rsLinks %= HashMap.insertWith merge ids (Link d kind)
+      -- traceM $ "registered link: " <> Text.unpack l <> " <-> " <> Text.unpack r
+    merge (Link d1 k1) (Link d2  k2)
+      | k1 /= k2  = error "incomatible edges"
+      | d1 == d2  = Link d1 k1
+      | otherwise = Link Both k1
+
+registerFolder
+  :: ModuleName
+  -> RenderM ()
+registerFolder m = do
+  lift $ rsFolders %= HashMap.insertWith (flip const) m NodeFolder
+  go (init m)
+  where
+    go [] = pass
+    go mn = do
+      lift $ rsFolders %= HashMap.insert mn ClusterFolder
+      go (init mn)
+
+visitFile
+  :: Dependency
+  -> RenderM ()
+visitFile (OtherPackage otherPackageName) = do
+  l <- lift $ use rsCurrentPackage
+  let r = packageTag otherPackageName
+  addLink Packages l r
+visitFile (OtherComponent otherComponentName) = do
+  l <- lift $ use rsCurrentComponent
+  let r = componentTag otherComponentName
+  addLink Components l r
+visitFile (OtherModule otherModuleName) = do
+  currentFolder <- lift $ use rsCurrentFolder
+  for_ (findFolders currentFolder (init otherModuleName)) \(l, r) -> do
+    registerFolder l
+    registerFolder r
+    addLink Modules (moduleTag l) (moduleTag r)
+
+findLinks
+  :: ModuleName
+  -> ModuleName
+  -> Folder
+  -> RenderM ()
+findLinks parentName moduleName (Folder files subFolders) = do
+  let fullName = parentName ++ moduleName
+  lift $ rsCurrentFolder .= fullName
+  traverse_ (traverse_ visitFile . Set.toList) files
+  void $ HashMap.traverseWithKey (findLinks fullName) subFolders
+
+visitFolder
+  :: ModuleName
+  -> ModuleName
+  -> Folder
+  -> RenderM ()
+visitFolder parentName moduleName (Folder _ subFolders) = do
+  let
+    fullName = parentName ++ moduleName
+    name = moduleLabel moduleName
+    tag = moduleTag fullName
+  if null fullName
+  then do
+    void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
+  else do
+    lift (uses rsFolders $ HashMap.lookup fullName) >>= \case
+      Just NodeFolder -> do
+        node name
+        its shape ?= "box"
+        registerItAs tag
+        -- traceM $ "registered node: " <> Text.unpack tag
+      Just ClusterFolder -> do
+        cluster_ do
+          its label ?= name
+          its style ?= "solid"
+          its color ?= "black"
+          its labelloc ?= "t"
+          its labeljust ?= "l"
+          void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
+        registerItAs tag
+        -- traceM $ "registered cluster: " <> Text.unpack tag
+      Nothing -> do
+        pass
+
+visitComponent
+  :: ComponentName
+  -> FileTree
+  -> RenderM ()
+visitComponent componentName componentInfo = do
+  let
+    name = componentLabel componentName
+    tag  = componentTag   componentName
+  lift $ rsCurrentComponent .= tag
+  lift $ rsFolders .= HashMap.empty
+  void $ HashMap.traverseWithKey (findLinks []) componentInfo
+  lift (uses rsFolders $ HashMap.null) >>= \case
+    True -> do
+      node name
+      its shape ?= "box"
+    False -> do
+      cluster_ do
+        its label ?= name
+        its labelloc ?= "t"
+        its labeljust ?= "l"
+        void $ HashMap.traverseWithKey (visitFolder []) componentInfo
+  its style ?= "filled"
+  its color ?= case componentName of
+    PkgMainLibrary  -> "yellow"
+    PkgSubLibrary _ -> "green"
+    PkgExecutable _ -> "cyan"
+    PkgTestSuite  _ -> "blue"
+    PkgBenchmarks _ -> "purple"
+  registerItAs tag
+
+visitPackage
+  :: PackageName
+  -> PackageTree
+  -> RenderM ()
+visitPackage packageName packageInfo = do
+  let
+    name = packageLabel packageName
+    tag  = packageTag   packageName
+  lift $ rsCurrentPackage .= tag
+  cluster_ do
+    its label ?= name
+    its labelloc ?= "t"
+    its labeljust ?= "l"
+    its style ?= "dashed"
+    its color ?= "red"
+    void $ HashMap.traverseWithKey visitComponent packageInfo
+  registerItAs tag
+
+visitLink
+  :: (Text, Text)
+  -> Link
+  -> RenderM ()
+visitLink (l, r) (Link d kind) = do
+  retrieve l --> retrieve r
+  case d of
+    Forward -> do
+      its dir ?= "forward"
+    Back -> do
+      its dir ?= "back"
+    Both -> do
+      its dir ?= "both"
+      its color ?= "red"
+  case kind of
+    Modules -> do
+      its weight ?= "1"
+    Components -> do
+      its weight ?= "2"
+    Packages -> do
+      its weight ?= "3"
 
 
 --------------------------------------------------------------------------------
--- attributes
+-- API
 
-nodeDefaults, edgeDefaults, clusterDefaults :: Attributes
-nodeDefaults = M.fromList
-  [ ("fontsize", "16")
-  , ("fontname", "Helvetica")
-  ]
-edgeDefaults = M.fromList
-  [ ("fontsize", "16")
-  , ("fontname", "Helvetica")
-  ]
-clusterDefaults = M.fromList
-  [ ("labeljust", "l")
-  , ("fontsize",  "16")
-  , ("fontname",  "Helvetica")
-  , ("margin",    "20")
-  ]
-
-graphAttributes :: Attributes
-graphAttributes = M.fromList
-  [ ("ranksep", "1.8 equally")
-  , ("nodesep", "1.8")
-  ]
-
-moduleAttributes :: Attributes
-moduleAttributes = M.fromList
-  [
-  ]
-
-folderAttributes :: Attributes
-folderAttributes = M.fromList
-  [ ("shape", "rectangle")
-  ]
-
-bidirectionalEdgeAttributes :: Attributes
-bidirectionalEdgeAttributes = M.fromList
-  [ ("dir",      "both")
-  , ("color",    "#BB0000")
-  , ("penwidth", "3")
-  ]
-
-upwardsEdgeAttributes :: Attributes
-upwardsEdgeAttributes = M.fromList
-  [ ("color",    "#BB00DD")
-  , ("penwidth", "2")
-  ]
-
-
---------------------------------------------------------------------------------
--- internal helpers
-
-initializeGraph :: Dot ()
-initializeGraph = do
-  defaults Node .= nodeDefaults
-  defaults Edge .= edgeDefaults
-  defaults Cluster .= clusterDefaults
-  attributes rootGraph <>:= graphAttributes
-
-knownNodes :: Set (Module, Module) -> Set Module
-knownNodes = S.fromList . concatMap (\p -> [fst p, snd p]) . S.toList
-
-labelAsModule :: [Component] -> [Component]
-labelAsModule path =
-  let (f, m) = splitAt (length path - 1) path
-  in  f <> map ("@" <>) m
-
-
-renderEdgeSet :: Set (Module, Module) -> Dot ()
-renderEdgeSet = go
-  where
-    go edgeSet
-      | S.null edgeSet = pass
-      | ((edgeFrom, edgeTo), edgeSet') <- S.deleteFindMin edgeSet = do
-          edgeId <- retrieve (display edgeFrom) --> retrieve (display edgeTo)
-          if | (edgeTo, edgeFrom) `S.member` edgeSet' -> do
-                 attributes edgeId <>:= bidirectionalEdgeAttributes
-                 go $ S.delete (edgeTo, edgeFrom) edgeSet'
-             | elem '@' (concat edgeTo) -> do
-                 attributes edgeId <>:= upwardsEdgeAttributes
-                 go edgeSet'
-             | otherwise -> do
-                 go edgeSet'
-
-
-findHighestEdge :: [Component] -> [Component] -> ([Component], [Component])
-findHighestEdge lm rm = go $ zip lm rm
-  where
-    go ((l,r):s)
-      | l == r    = let (l', r') = go s in (l:l', r:r')
-      | otherwise = (pure l, pure r)
-    go _ = error $ "invalid edge: " ++ show (lm, rm)
-
-hasCommonPrefix :: Eq a => [a] -> [a] -> Bool
-hasCommonPrefix = and ... zipWith (==)
-
-display :: Module -> Text
-display = T.pack . L.intercalate "."
+render :: Hierarchy -> Text
+render hierarchy =
+  TB.toText $ flip evalState initialState $ strictDigraphT do
+    void $ HashMap.traverseWithKey visitPackage hierarchy
+    void $ HashMap.traverseWithKey visitLink =<< lift (use rsLinks)

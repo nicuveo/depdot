@@ -6,3 +6,4 @@ packages:
 
 extra-deps:
   - graphwiz-3.0.0
+  - Cabal-syntax-3.16.1.0

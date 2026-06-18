@@ -63,13 +63,19 @@ dependencies:
 library:
   source-dirs: [common, src]
   dependencies:
+    - Cabal-syntax
+    - bytestring
     - containers
     - directory
     - extra
     - filepath
     - ghc
     - graphwiz
+    - lens
+    - mtl
+    - parsec
     - split
+    - template-haskell
     - text-builder
 
 executables:
@@ -82,3 +88,5 @@ executables:
       - -with-rtsopts=-N
     dependencies:
       - depdot
+      - containers
+      - optparse-applicative

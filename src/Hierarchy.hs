@@ -1,44 +1,114 @@
-module Hierarchy where
+module Hierarchy (makeHierarchy) where
 
 import "this" Prelude      hiding (mod)
 
-import Data.HashMap.Strict qualified as M
+import Data.HashMap.Strict qualified as HashMap
+import Data.Map            qualified as Map
+import Data.Set            (Set)
+import Data.Set            qualified as Set
 
 import Types
 
 
-type Hierarchy = HashMap [Component] Folder
-type Files     = HashMap  Component  File
+--------------------------------------------------------------------------------
+-- Public API
 
-data Folder = Folder Files Hierarchy
-  deriving Show
+makeHierarchy :: HashMap PackageName PackageInfo -> Hierarchy
+makeHierarchy packages =
+  flip HashMap.mapWithKey packages \packageName PackageInfo {..} ->
+    HashMap.fromList $ do
+      (componentName, componentInfo) <- components
+      let trees = do
+            (moduleName, moduleInfo) <- Map.toList $ sourceFiles componentInfo
+            pure $ visit
+              packages
+              packageName
+              componentName
+              componentInfo
+              moduleName
+              moduleInfo
+      pure (componentName, simplify $ merge trees)
 
-data File = File Module [Module]
-  deriving Show
 
-singleton :: Module -> [Module] -> Hierarchy
-singleton mod deps = M.singleton [] (go mod)
+--------------------------------------------------------------------------------
+-- Internal
+
+visit
+  :: HashMap PackageName PackageInfo
+  -> PackageName
+  -> ComponentName
+  -> ComponentInfo
+  -> ModuleName
+  -> ModuleInfo
+  -> FileTree
+visit
+  packages
+  packageName
+  componentName
+  componentInfo
+  moduleName
+  ModuleInfo {..} = singleton moduleName
+    $ Set.fromList
+    $ mapMaybe (resolve packages packageName componentName componentInfo)
+    $ imports
+
+resolve
+  :: HashMap PackageName PackageInfo
+  -> PackageName
+  -> ComponentName
+  -> ComponentInfo
+  -> ImportInfo
+  -> Maybe Dependency
+resolve
+  packages
+  packageName
+  componentName
+  componentInfo
+  importInfo
+  = case importPackage importInfo of
+      Unspecified -> asum do
+        (candidateName, candidateInfo) <- HashMap.toList packages
+        guard $ (candidateName == packageName) || (candidateName `Map.member` dependencies componentInfo)
+        pure $ resolveComponent candidateName candidateInfo
+      This -> do
+        packageInfo <- HashMap.lookup packageName packages
+        resolveComponent packageName packageInfo
+      Other otherPackageName -> do
+        guard $ otherPackageName `HashMap.member` packages
+        pure $ OtherPackage otherPackageName
+  where
+    resolveComponent thisPkgName thisPkgInfo = asum do
+      (candidateName, candidateInfo) <- components thisPkgInfo
+      guard $ importModule importInfo `Map.member` sourceFiles candidateInfo
+      pure $ Just $
+        if | thisPkgName /= packageName     -> OtherPackage thisPkgName
+           | candidateName /= componentName -> OtherComponent candidateName
+           | otherwise                      -> OtherModule (importModule importInfo)
+
+
+singleton :: ModuleName -> Set Dependency -> FileTree
+singleton mod deps = HashMap.singleton [] (go mod)
   where
     go = \case
       []    -> error "empty module"
-      [m]   -> Folder (M.singleton m $ File mod deps) M.empty
-      (f:p) -> Folder M.empty (M.singleton [f] $ go p)
+      [m]   -> Folder (HashMap.singleton m deps) HashMap.empty
+      (f:p) -> Folder HashMap.empty (HashMap.singleton [f] $ go p)
 
-combine :: Hierarchy -> Hierarchy -> Hierarchy
-combine = M.unionWith \(Folder f1 h1) (Folder f2 h2) -> Folder (f1 <> f2) (combine h1 h2)
+combine :: FileTree -> FileTree -> FileTree
+combine = HashMap.unionWith \(Folder f1 h1) (Folder f2 h2) -> Folder (f1 <> f2) (combine h1 h2)
 
-merge :: [Hierarchy] -> Hierarchy
+merge :: [FileTree] -> FileTree
 merge = foldl' combine mempty
 
-simplify :: Hierarchy -> Hierarchy
+simplify :: FileTree -> FileTree
 simplify = shrink . fmap go
   where
     go (Folder f h) = Folder f (simplify h)
     shrink h
-      | M.size h == 1
-      , [(f, Folder fs h')] <- M.toList h
-      , M.null fs
-      = M.fromList do
-          (k, v) <- M.toList h'
+      | HashMap.size h == 1
+      , [(f, Folder fs h')] <- HashMap.toList h
+      , HashMap.null fs
+      = HashMap.fromList do
+          (k, v) <- HashMap.toList h'
           pure (f <> k, v)
       | otherwise = h

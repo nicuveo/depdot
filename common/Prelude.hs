@@ -12,6 +12,10 @@ module Prelude
   ( module P
   , pass
   , (...)
+  , fmap2
+  , traverse2
+  , traverse2_
+  , for2
   ) where
 
 
@@ -42,3 +46,27 @@ infixr 8 ...
 
 pass :: Applicative m => m ()
 pass = pure ()
+
+fmap2 :: (Functor f, Functor g) => (a -> b) -> f (g a) -> f (g b)
+fmap2 = fmap . fmap
+
+traverse2
+  :: (Traversable t1, Traversable t2, Applicative f)
+  => (a -> f b)
+  -> t1 (t2 a)
+  -> f (t1 (t2 b))
+traverse2 = traverse . traverse
+
+traverse2_
+  :: (Traversable t1, Traversable t2, Applicative f)
+  => (a -> f b)
+  -> t1 (t2 a)
+  -> f ()
+traverse2_ = void ... traverse2
+
+for2
+  :: (Traversable t1, Traversable t2, Applicative f)
+  => t1 (t2 a)
+  -> (a -> f b)
+  -> f (t1 (t2 b))
+for2 = flip traverse2

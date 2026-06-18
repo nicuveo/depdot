@@ -31,10 +31,11 @@ source-repository head
 library
   exposed-modules:
       Prelude
-      Files
+      Extensions
       Graph
       Hierarchy
-      Parse
+      Module
+      Package
       Types
   other-modules:
       Paths_depdot
@@ -64,7 +65,9 @@ library
       ViewPatterns
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-unused-do-bind -Wpartial-fields -Wredundant-constraints -Wtabs -Wunused-packages -fhide-source-paths -foptimal-applicative-do -funbox-small-strict-fields
   build-depends:
-      base
+      Cabal-syntax
+    , base
+    , bytestring
     , containers
     , directory
     , extra
@@ -72,7 +75,11 @@ library
     , ghc
     , graphwiz
     , hashable
+    , lens
+    , mtl
+    , parsec
     , split
+    , template-haskell
     , text
     , text-builder
     , unordered-containers
@@ -110,8 +117,10 @@ executable depdot
   ghc-options: -Wall -Wcompat -Widentities -Wincomplete-record-updates -Wincomplete-uni-patterns -Wno-unused-do-bind -Wpartial-fields -Wredundant-constraints -Wtabs -Wunused-packages -fhide-source-paths -foptimal-applicative-do -funbox-small-strict-fields -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       base
+    , containers
     , depdot
     , hashable
+    , optparse-applicative
     , text
     , unordered-containers
   default-language: GHC2021
