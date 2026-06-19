@@ -52,11 +52,11 @@ getProjectInfo source = do
   let
     projectRoot = takeDirectory cabalFile
     packageName = unPackageName $ pkgName $ package $ packageDescription desc
-  mainLib     <- traverse (libraryComponent    projectRoot . condTreeData) (maybeToList $ condLibrary desc)
-  otherLibs   <- traverse (libraryComponent    projectRoot . condTreeData . snd) (condSubLibraries desc)
-  executables <- traverse (executableComponent projectRoot . condTreeData . snd) (condExecutables desc)
-  testSuites  <- traverse (testSuiteComponent  projectRoot . condTreeData . snd) (condTestSuites desc)
-  benchmarks  <- traverse (benchmarkComponent  projectRoot . condTreeData . snd) (condBenchmarks desc)
+  mainLib     <- traverse (libraryComponent    projectRoot . fst . ignoreConditions) (maybeToList $ condLibrary desc)
+  otherLibs   <- traverse (libraryComponent    projectRoot . fst . ignoreConditions . snd) (condSubLibraries desc)
+  executables <- traverse (executableComponent projectRoot . fst . ignoreConditions . snd) (condExecutables desc)
+  testSuites  <- traverse (testSuiteComponent  projectRoot . fst . ignoreConditions . snd) (condTestSuites desc)
+  benchmarks  <- traverse (benchmarkComponent  projectRoot . fst . ignoreConditions . snd) (condBenchmarks desc)
   pure
     ( packageName
     , PackageInfo projectRoot $ mainLib <> otherLibs <> executables <> testSuites <> benchmarks

@@ -54,7 +54,7 @@ packageLabel :: PackageName -> Text
 packageLabel = Text.pack
 
 packageTag :: PackageName -> Text
-packageTag = ("# " <>) . packageLabel
+packageTag = packageLabel
 
 componentLabel :: ComponentName -> Text
 componentLabel = \case
@@ -64,14 +64,18 @@ componentLabel = \case
   PkgTestSuite  s -> Text.pack $ "test:"  ++ s
   PkgBenchmarks s -> Text.pack $ "bench:" ++ s
 
-componentTag :: ComponentName -> Text
-componentTag = ("# " <>) . componentLabel
+componentTag :: ComponentName -> RenderM Text
+componentTag componentName = do
+  currentPackage <- lift $ use rsCurrentPackage
+  pure $ currentPackage <> "::" <> componentLabel componentName
 
 moduleLabel :: ModuleName -> Text
 moduleLabel = Text.intercalate "." . map Text.pack
 
-moduleTag :: ModuleName -> Text
-moduleTag = ("### " <>) . moduleLabel
+moduleTag :: ModuleName -> RenderM Text
+moduleTag moduleName = do
+  currentComponent <- lift $ use rsCurrentComponent
+  pure $ currentComponent <> "::" <> moduleLabel moduleName
 
 findFolders :: ModuleName -> ModuleName -> Maybe (ModuleName, ModuleName)
 findFolders = go []
@@ -116,14 +120,14 @@ visitFile (OtherPackage otherPackageName) = do
   addLink Packages l r
 visitFile (OtherComponent otherComponentName) = do
   l <- lift $ use rsCurrentComponent
-  let r = componentTag otherComponentName
+  r <- componentTag otherComponentName
   addLink Components l r
 visitFile (OtherModule otherModuleName) = do
   currentFolder <- lift $ use rsCurrentFolder
   for_ (findFolders currentFolder (init otherModuleName)) \(l, r) -> do
     registerFolder l
     registerFolder r
-    addLink Modules (moduleTag l) (moduleTag r)
+    join $ addLink Modules <$> moduleTag l <*> moduleTag r
 
 findLinks
   :: ModuleName
@@ -145,38 +149,35 @@ visitFolder parentName moduleName (Folder _ subFolders) = do
   let
     fullName = parentName ++ moduleName
     name = moduleLabel moduleName
-    tag = moduleTag fullName
+  tag <- moduleTag fullName
   if null fullName
   then do
     void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
   else do
-    lift (uses rsFolders $ HashMap.lookup fullName) >>= \case
-      Just NodeFolder -> do
-        node name
-        its shape ?= "box"
-        registerItAs tag
-        -- traceM $ "registered node: " <> Text.unpack tag
-      Just ClusterFolder -> do
-        cluster_ do
-          its label ?= name
-          its style ?= "solid"
-          its color ?= "black"
-          its labelloc ?= "t"
-          its labeljust ?= "l"
-          void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
-        registerItAs tag
-        -- traceM $ "registered cluster: " <> Text.unpack tag
-      Nothing -> do
-        pass
+    lift (uses rsFolders $ HashMap.lookup fullName) >>= traverse_ \folderType -> do
+      case folderType of
+        NodeFolder -> do
+          node name
+          its shape ?= "box"
+        ClusterFolder -> do
+          cluster_ do
+            its label ?= name
+            void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
+      registerItAs tag
+      its labelloc  ?= "t"
+      its labeljust ?= "l"
+      its fontsize  ?= "12"
+      its fontname  ?= "Helvetica"
+      its fillcolor ?= "white"
+      its style     ?= "filled"
 
 visitComponent
   :: ComponentName
   -> FileTree
   -> RenderM ()
 visitComponent componentName componentInfo = do
-  let
-    name = componentLabel componentName
-    tag  = componentTag   componentName
+  let name = componentLabel componentName
+  tag <- componentTag componentName
   lift $ rsCurrentComponent .= tag
   lift $ rsFolders .= HashMap.empty
   void $ HashMap.traverseWithKey (findLinks []) componentInfo
@@ -187,16 +188,20 @@ visitComponent componentName componentInfo = do
     False -> do
       cluster_ do
         its label ?= name
-        its labelloc ?= "t"
-        its labeljust ?= "l"
         void $ HashMap.traverseWithKey (visitFolder []) componentInfo
-  its style ?= "filled"
-  its color ?= case componentName of
-    PkgMainLibrary  -> "yellow"
-    PkgSubLibrary _ -> "green"
-    PkgExecutable _ -> "cyan"
-    PkgTestSuite  _ -> "blue"
-    PkgBenchmarks _ -> "purple"
+  its labelloc  ?= "t"
+  its labeljust ?= "l"
+  its fontsize  ?= "14"
+  its fontname  ?= "Helvetica"
+  its style     ?= "filled"
+  its penwidth  ?= "1"
+  its pencolor  ?= "black"
+  its color     ?= case componentName of
+    PkgMainLibrary  -> "#f2e2ff"
+    PkgSubLibrary _ -> "#ffdef2"
+    PkgExecutable _ -> "#e2eeff"
+    PkgTestSuite  _ -> "#ddfffc"
+    PkgBenchmarks _ -> "#ffffe3"
   registerItAs tag
 
 visitPackage
@@ -209,11 +214,14 @@ visitPackage packageName packageInfo = do
     tag  = packageTag   packageName
   lift $ rsCurrentPackage .= tag
   cluster_ do
-    its label ?= name
-    its labelloc ?= "t"
+    its label     ?= name
+    its labelloc  ?= "t"
     its labeljust ?= "l"
-    its style ?= "dashed"
-    its color ?= "red"
+    its style     ?= "dashed"
+    its pencolor  ?= "grey"
+    its penwidth  ?= "2"
+    its fontsize  ?= "18"
+    its fontname  ?= "Helvetica-Oblique"
     void $ HashMap.traverseWithKey visitComponent packageInfo
   registerItAs tag
 
@@ -246,5 +254,8 @@ visitLink (l, r) (Link d kind) = do
 render :: Hierarchy -> Text
 render hierarchy =
   TB.toText $ flip evalState initialState $ strictDigraphT do
-    void $ HashMap.traverseWithKey visitPackage hierarchy
-    void $ HashMap.traverseWithKey visitLink =<< lift (use rsLinks)
+    defaults Cluster . margin ?= "32"
+    cluster_ do
+      its style ?= "invis"
+      void $ HashMap.traverseWithKey visitPackage hierarchy
+      void $ HashMap.traverseWithKey visitLink =<< lift (use rsLinks)

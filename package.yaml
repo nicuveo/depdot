@@ -88,5 +88,4 @@ executables:
       - -with-rtsopts=-N
     dependencies:
       - depdot
-      - containers
       - optparse-applicative
