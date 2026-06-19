@@ -162,10 +162,10 @@ visitFolder parentName moduleName (Folder _ subFolders) = do
         ClusterFolder -> do
           cluster_ do
             its label ?= name
+            its labelloc  ?= "t"
+            its labeljust ?= "l"
             void $ HashMap.traverseWithKey (visitFolder fullName) subFolders
       registerItAs tag
-      its labelloc  ?= "t"
-      its labeljust ?= "l"
       its fontsize  ?= "12"
       its fontname  ?= "Helvetica"
       its fillcolor ?= "white"
@@ -188,9 +188,9 @@ visitComponent componentName componentInfo = do
     False -> do
       cluster_ do
         its label ?= name
+        its labelloc  ?= "t"
+        its labeljust ?= "l"
         void $ HashMap.traverseWithKey (visitFolder []) componentInfo
-  its labelloc  ?= "t"
-  its labeljust ?= "l"
   its fontsize  ?= "14"
   its fontname  ?= "Helvetica"
   its style     ?= "filled"
@@ -255,6 +255,9 @@ render :: Hierarchy -> Text
 render hierarchy =
   TB.toText $ flip evalState initialState $ strictDigraphT do
     defaults Cluster . margin ?= "32"
+    its overlap     ?= "false"
+    its splines     ?= "true"
+    its concentrate ?= "true"
     cluster_ do
       its style ?= "invis"
       void $ HashMap.traverseWithKey visitPackage hierarchy
